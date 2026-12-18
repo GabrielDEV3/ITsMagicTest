@@ -1,0 +1,14 @@
+class Test extends Component {
+   /* @Author Unknown user */  //[I-S]LN=0;[I-E]
+    //[I-S]LN=1;[I-E]
+   /// Run only once //[I-S]LN=2;[I-E]
+   void start() { //[I-S]LN=3;[I-E]
+      Map<String, Asset> assets = AssetLoader.loadAssets(); //[I-S]LN=4;[I-E]
+       //[I-S]LN=5;[I-E]
+   } //[I-S]LN=6;[I-E]
+    //[I-S]LN=7;[I-E]
+   /// Repeat every frame //[I-S]LN=8;[I-E]
+   void repeat() { //[I-S]LN=9;[I-E]
+        //[I-S]LN=10;[I-E]
+   } //[I-S]LN=11;[I-E]
+}

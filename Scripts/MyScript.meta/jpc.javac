@@ -1,0 +1,15 @@
+class MyScript extends Component {
+   /* @Author Unknown user */  //[I-S]LN=0;[I-E]
+   public WorldFile world; //[I-S]LN=1;[I-E]
+   public ProjectFile project = new ProjectFile(".json"); //[I-S]LN=2;[I-E]
+   public ObjectFile object; //[I-S]LN=3;[I-E]
+   /// Run only once //[I-S]LN=4;[I-E]
+   void start() { //[I-S]LN=5;[I-E]
+        //[I-S]LN=6;[I-E]
+   } //[I-S]LN=7;[I-E]
+    //[I-S]LN=8;[I-E]
+   /// Repeat every frame //[I-S]LN=9;[I-E]
+   void repeat() { //[I-S]LN=10;[I-E]
+        //[I-S]LN=11;[I-E]
+   } //[I-S]LN=12;[I-E]
+}

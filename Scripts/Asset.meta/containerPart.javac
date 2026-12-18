@@ -1,0 +1,178 @@
+package JAVARuntime;
+
+import android.view.*; //[I-S]LN=0;[I-E]
+import android.widget.*; //[I-S]LN=1;[I-E]
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import java.util.concurrent.locks.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+import java.util.zip.*;
+import java.text.*;
+import java.net.*;
+import java.math.*;
+import java.io.*;
+import java.nio.*;
+import java.time.*;
+import java.time.chrono.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.time.zone.*;
+
+
+
+public class _JContainer{}
+
+//C-R:Asset
+class Asset { //[I-S]LN=0;[I-E]
+  public String name; //[I-S]LN=1;[I-E]
+  public String path; //[I-S]LN=2;[I-E]
+ //[I-S]LN=3;[I-E]
+  public Asset(String name, String path) { //[I-S]LN=4;[I-E]
+    this.name = name; //[I-S]LN=5;[I-E]
+    this.path = path; //[I-S]LN=6;[I-E]
+  } //[I-S]LN=7;[I-E]
+ //[I-S]LN=8;[I-E]
+  public static Asset fromFile(Resources.File file) { //[I-S]LN=9;[I-E]
+    return new Asset(file.getName(), file.getPath()); //[I-S]LN=10;[I-E]
+  }  //[I-S]LN=11;[I-E]
+} //[I-S]LN=12;[I-E]
+//C-R:AssetLoader
+class AssetLoader { //[I-S]LN=0;[I-E]
+ //[I-S]LN=1;[I-E]
+  public static Map<String, Asset> loadAssets() { //[I-S]LN=2;[I-E]
+    Map<String, Asset> assets = new HashMap<String, Asset>(); //[I-S]LN=3;[I-E]
+    Resources.File in = Resources.getFile("assets"); //[I-S]LN=4;[I-E]
+ //[I-S]LN=5;[I-E]
+    if (in.isDirectory()) { //[I-S]LN=6;[I-E]
+      for (Resources.File dir : in.getFiles()) { //[I-S]LN=7;[I-E]
+        // print directoryName //[I-S]LN=8;[I-E]
+        String dirName = dir.getName(); //[I-S]LN=9;[I-E]
+        Terminal.log(dirName); //[I-S]LN=10;[I-E]
+         //[I-S]LN=11;[I-E]
+        // print isDirectory //[I-S]LN=12;[I-E]
+        Terminal.log(dir.isDirectory()); //[I-S]LN=13;[I-E]
+ //[I-S]LN=14;[I-E]
+        for (Resources.File file : dir.getFiles()) { //[I-S]LN=15;[I-E]
+          // print fileName //[I-S]LN=16;[I-E]
+          String fileName = file.getName(); //[I-S]LN=17;[I-E]
+          Terminal.log(fileName); //[I-S]LN=18;[I-E]
+          assets.put(dirName, Asset.fromFile(file)); //[I-S]LN=19;[I-E]
+        }  //[I-S]LN=20;[I-E]
+      } //[I-S]LN=21;[I-E]
+    } //[I-S]LN=22;[I-E]
+    return assets; //[I-S]LN=23;[I-E]
+  } //[I-S]LN=24;[I-E]
+} //[I-S]LN=25;[I-E]
+//C-R:Test
+class Test extends Component {
+   /* @Author Unknown user */  //[I-S]LN=0;[I-E]
+    //[I-S]LN=1;[I-E]
+   /// Run only once //[I-S]LN=2;[I-E]
+public    void start() { //[I-S]LN=3;[I-E]
+      Map<String, Asset> assets = AssetLoader.loadAssets(); //[I-S]LN=4;[I-E]
+       //[I-S]LN=5;[I-E]
+   } //[I-S]LN=6;[I-E]
+    //[I-S]LN=7;[I-E]
+   /// Repeat every frame //[I-S]LN=8;[I-E]
+public    void repeat() { //[I-S]LN=9;[I-E]
+        //[I-S]LN=10;[I-E]
+   } //[I-S]LN=11;[I-E]
+}
+//C-R:MyScript
+class MyScript extends Component {
+   /* @Author Unknown user */  //[I-S]LN=0;[I-E]
+   public WorldFile world; //[I-S]LN=1;[I-E]
+   public ProjectFile project = new ProjectFile(".json"); //[I-S]LN=2;[I-E]
+   public ObjectFile object; //[I-S]LN=3;[I-E]
+   /// Run only once //[I-S]LN=4;[I-E]
+public    void start() { //[I-S]LN=5;[I-E]
+        //[I-S]LN=6;[I-E]
+   } //[I-S]LN=7;[I-E]
+    //[I-S]LN=8;[I-E]
+   /// Repeat every frame //[I-S]LN=9;[I-E]
+public    void repeat() { //[I-S]LN=10;[I-E]
+        //[I-S]LN=11;[I-E]
+   } //[I-S]LN=12;[I-E]
+}
+//C-R:GitPanel
+ //[I-S]LN=2;[I-E]
+/* @Author Unknown user */ //[I-S]LN=3;[I-E]
+@PanelInflateMenu("Git") //[I-S]LN=4;[I-E]
+class GitPanel extends ViewPanel { //[I-S]LN=5;[I-E]
+ //[I-S]LN=6;[I-E]
+  public GitPanel() { //[I-S]LN=7;[I-E]
+    // Zero-argument constructor is required //[I-S]LN=8;[I-E]
+  }  //[I-S]LN=9;[I-E]
+ //[I-S]LN=10;[I-E]
+  // Runs whenever the panel is attached to a HUB //[I-S]LN=11;[I-E]
+  // You should inflate all the views you would like to attach to the panel within this method. //[I-S]LN=12;[I-E]
+  public View onAttach() { //[I-S]LN=13;[I-E]
+    super.setTittle("Sample panel"); //[I-S]LN=14;[I-E]
+ //[I-S]LN=15;[I-E]
+    // Root layout //[I-S]LN=16;[I-E]
+    LinearLayout rootLayout = new ALinearLayout(); //[I-S]LN=17;[I-E]
+    rootLayout.setOrientation(LinearLayout.VERTICAL); //[I-S]LN=18;[I-E]
+    rootLayout.setBackgroundColor(Color.Android.parseColor("#FFFFFF")); //[I-S]LN=19;[I-E]
+    rootLayout.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)); //[I-S]LN=20;[I-E]
+    rootLayout.setPadding(24, 24, 24, 24); //[I-S]LN=21;[I-E]
+ //[I-S]LN=22;[I-E]
+    // "New" button //[I-S]LN=23;[I-E]
+    Button newButton = new AButton(); //[I-S]LN=24;[I-E]
+    newButton.setText("+ New"); //[I-S]LN=25;[I-E]
+    newButton.setAllCaps(false); //[I-S]LN=26;[I-E]
+    LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT); //[I-S]LN=27;[I-E]
+    buttonParams.gravity = Gravity.START; //[I-S]LN=28;[I-E]
+    newButton.setLayoutParams(buttonParams); //[I-S]LN=29;[I-E]
+    newButton.setOnClickListener( //[I-S]LN=30;[I-E]
+        new View.OnClickListener() { //[I-S]LN=31;[I-E]
+          public void onClick(View v) { //[I-S]LN=32;[I-E]
+            Toast.showText("Button clicked", Toast.LENGTH_SHORT); //[I-S]LN=33;[I-E]
+            Editor.inflateAnchoredFloatingPanelInDP(v, Editor.AnchorSide.Below, new GitPanel(), 100, 80); //[I-S]LN=34;[I-E]
+          } //[I-S]LN=35;[I-E]
+        }); //[I-S]LN=36;[I-E]
+ //[I-S]LN=37;[I-E]
+    // Center text //[I-S]LN=38;[I-E]
+    ATextView centerText = new ATextView(); //[I-S]LN=39;[I-E]
+    centerText.setText("This is a sample layout"); //[I-S]LN=40;[I-E]
+    centerText.setTextColor(Color.Android.BLACK); //[I-S]LN=41;[I-E]
+    centerText.setTextSize(16); //[I-S]LN=42;[I-E]
+    centerText.setGravity(Gravity.CENTER); //[I-S]LN=43;[I-E]
+ //[I-S]LN=44;[I-E]
+    LinearLayout.LayoutParams textParams = //[I-S]LN=45;[I-E]
+        new LinearLayout.LayoutParams( //[I-S]LN=46;[I-E]
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1 // Fill remaining space vertically //[I-S]LN=47;[I-E]
+            ); //[I-S]LN=48;[I-E]
+    centerText.setLayoutParams(textParams); //[I-S]LN=49;[I-E]
+ //[I-S]LN=50;[I-E]
+    // Add views to root layout //[I-S]LN=51;[I-E]
+    rootLayout.addView(newButton); //[I-S]LN=52;[I-E]
+    rootLayout.addView(centerText); //[I-S]LN=53;[I-E]
+ //[I-S]LN=54;[I-E]
+    return rootLayout; //[I-S]LN=55;[I-E]
+  } //[I-S]LN=56;[I-E]
+ //[I-S]LN=57;[I-E]
+  // Run every frame in UI thread doesn't matter if panel is visible or not //[I-S]LN=58;[I-E]
+  public void updateUI() {} //[I-S]LN=59;[I-E]
+ //[I-S]LN=60;[I-E]
+  // Run every frame in UI thread if panel is visible //[I-S]LN=61;[I-E]
+  public void updateUIVisible() {} //[I-S]LN=62;[I-E]
+ //[I-S]LN=63;[I-E]
+  // Run every frame in UI thread if panel is not visible //[I-S]LN=64;[I-E]
+  public void minimizedUpdate() {} //[I-S]LN=65;[I-E]
+ //[I-S]LN=66;[I-E]
+  // Runs in the engine low priority task thread. //[I-S]LN=67;[I-E]
+  public void lpTaskUpdate() {} //[I-S]LN=68;[I-E]
+ //[I-S]LN=69;[I-E]
+  // Runs whenever the user taps to select the panel from the HUB panel list //[I-S]LN=70;[I-E]
+  public void onBindView() {} //[I-S]LN=71;[I-E]
+ //[I-S]LN=72;[I-E]
+  // Runs whenever the user switches to another panel in the HUB //[I-S]LN=73;[I-E]
+  public void onUnbindView() {} //[I-S]LN=74;[I-E]
+ //[I-S]LN=75;[I-E]
+  // Runs whenever the panel is removed from the HUB //[I-S]LN=76;[I-E]
+  // The views will be discarded, you will inflate it again when it is attached to another HUB //[I-S]LN=77;[I-E]
+  public void onDetach() {} //[I-S]LN=78;[I-E]
+} //[I-S]LN=79;[I-E]
