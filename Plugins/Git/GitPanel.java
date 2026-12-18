@@ -23,6 +23,7 @@ import java.net.URL;
 
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -37,6 +38,7 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.ProgressMonitor;
 
 import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.RemoteConfig;
@@ -51,7 +53,6 @@ import org.eclipse.jgit.diff.DiffEntry;
 public class GitPanel extends FragmentPanel {
 
   private static final String REMOTE = "origin";
-  private static final String GITHUB_API = "https://api.github.com";
 
   private Context context;
 
@@ -63,13 +64,16 @@ public class GitPanel extends FragmentPanel {
   private TextView repositoryText;
 
   private Git git;
-
-  private volatile String githubToken;
-
   private File repositoryDirectory;
 
-  private ExecutorService executor;
+  // Access: autenticação remota.
+  private volatile String accessToken;
 
+  // User: identidade dos commits.
+  private String gitUserName;
+  private String gitUserEmail;
+
+  private ExecutorService executor;
   private volatile boolean attached;
 
   // ==================================================
@@ -85,7 +89,8 @@ public class GitPanel extends FragmentPanel {
     addFragment(new CommitFragment());
     addFragment(new TagsFragment());
     addFragment(new RemoteFragment());
-    addFragment(new GitHubFragment());
+    addFragment(new UserFragment());
+    addFragment(new AccessFragment());
   }
 
   @Override
@@ -105,7 +110,6 @@ public class GitPanel extends FragmentPanel {
 
     createHeader();
 
-    // O FragmentPanel cria o root, TabLayout e FragmentPager.
     fragmentRoot = (FrameLayout) super.onAttach();
 
     root.addView(fragmentRoot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -166,7 +170,7 @@ public class GitPanel extends FragmentPanel {
 
     closeRepository();
 
-    githubToken = null;
+    accessToken = null;
 
     super.onDetach();
 
@@ -190,6 +194,25 @@ public class GitPanel extends FragmentPanel {
     }
   }
 
+  private void execute(final Runnable task) {
+    executor.execute(
+        new Runnable() {
+          @Override
+          public void run() {
+            try {
+              task.run();
+            } catch (Exception e) {
+              postUI(
+                  new Runnable() {
+                    @Override
+                    public void run() {
+                      showMessage("Error: " + e.getMessage());
+                    }
+                  });
+            }
+          }
+        });
+  } 
   // ==================================================
   // HEADER
   // ==================================================
@@ -199,11 +222,9 @@ public class GitPanel extends FragmentPanel {
 
     header.setGravity(Gravity.CENTER_VERTICAL);
     header.setPadding(dp(12), dp(8), dp(12), dp(8));
-
     header.setBackgroundColor(Color.rgb(35, 35, 35));
 
     TextView title = text("Git Panel", 18, Color.WHITE);
-
     title.setTypeface(null, Typeface.BOLD);
 
     header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
@@ -212,15 +233,31 @@ public class GitPanel extends FragmentPanel {
   }
 
   // ==================================================
-  // AUTHENTICATION
+  // ACCESS / AUTHENTICATION
   // ==================================================
 
+  private boolean hasAccessToken() {
+    return accessToken != null && !accessToken.isEmpty();
+  }
+
+  private void setAccessToken(String token) {
+    if (token == null || token.trim().isEmpty()) {
+      throw new IllegalArgumentException("PAT is required");
+    }
+
+    accessToken = token.trim();
+  }
+
+  private void removeAccessToken() {
+    accessToken = null;
+  }
+
   private UsernamePasswordCredentialsProvider credentials() {
-    if (githubToken == null || githubToken.isEmpty()) {
+    if (!hasAccessToken()) {
       return null;
     }
 
-    return new UsernamePasswordCredentialsProvider("x-access-token", githubToken);
+    return new UsernamePasswordCredentialsProvider("x-access-token", accessToken);
   }
 
   // ==================================================
@@ -238,8 +275,9 @@ public class GitPanel extends FragmentPanel {
 
       git = Git.open(repositoryDirectory);
 
-      setStatus("Repository opened with JGit", false);
+      loadGitUser();
 
+      setStatus("Repository opened with JGit", false);
       refreshUI();
 
     } catch (Exception e) {
@@ -266,6 +304,8 @@ public class GitPanel extends FragmentPanel {
 
                   git = Git.init().setDirectory(repositoryDirectory).call();
 
+                  loadGitUser();
+
                   return "Repository initialized successfully";
                 }));
   }
@@ -279,6 +319,71 @@ public class GitPanel extends FragmentPanel {
   private Repository repo() {
     requireRepository();
     return git.getRepository();
+  }
+
+  // ==================================================
+  // USER / COMMIT IDENTITY
+  // ==================================================
+
+  private void loadGitUser() {
+    try {
+      requireRepository();
+
+      Repository repository = repo();
+
+      gitUserName = repository.getConfig().getString("user", null, "name");
+
+      gitUserEmail = repository.getConfig().getString("user", null, "email");
+
+    } catch (Exception e) {
+      gitUserName = null;
+      gitUserEmail = null;
+    }
+  }
+
+  private void configureGitUser(String name, String email) throws Exception {
+
+    requireRepository();
+
+    if (name == null || name.trim().isEmpty()) {
+      throw new Exception("User name is required");
+    }
+
+    if (email == null || email.trim().isEmpty()) {
+      throw new Exception("User email is required");
+    }
+
+    Repository repository = repo();
+
+    repository.getConfig().setString("user", null, "name", name.trim());
+
+    repository.getConfig().setString("user", null, "email", email.trim());
+
+    repository.getConfig().save();
+
+    loadGitUser();
+  }
+
+  private RevCommit createCommit(String message) throws Exception {
+    requireRepository();
+
+    if (message == null || message.trim().isEmpty()) {
+      throw new Exception("Commit message is required");
+    }
+
+    loadGitUser();
+
+    if (gitUserName == null || gitUserName.trim().isEmpty()) {
+      throw new Exception("Configure User name first");
+    }
+
+    if (gitUserEmail == null || gitUserEmail.trim().isEmpty()) {
+      throw new Exception("Configure User email first");
+    }
+
+    PersonIdent author = new PersonIdent(gitUserName, gitUserEmail);
+
+    return git.commit().setMessage(message.trim()).setAuthor(author).setCommitter(author).call();
   }
 
   // ==================================================
@@ -368,8 +473,9 @@ public class GitPanel extends FragmentPanel {
         "feature/my-branch",
         "Publish",
         name ->
-            execute(
-                () -> {
+            executeWithProgress(
+                "Creating branch...",
+                monitor -> {
                   requireRepository();
 
                   String branchName = name.trim();
@@ -378,7 +484,7 @@ public class GitPanel extends FragmentPanel {
 
                   git.checkout().setName(branchName).call();
 
-                  git.push().setRemote(REMOTE).setRefSpecs(new RefSpec("refs/heads/" + branchName + ":refs/heads/" + branchName)).setCredentialsProvider(credentials()).call();
+                  git.push().setRemote(REMOTE).setRefSpecs(new RefSpec("refs/heads/" + branchName + ":refs/heads/" + branchName)).setCredentialsProvider(credentials()).setProgressMonitor(monitor).call();
 
                   return "Branch published:\n" + branchName;
                 }));
@@ -468,31 +574,56 @@ public class GitPanel extends FragmentPanel {
         message ->
             execute(
                 () -> {
+                  RevCommit commit = createCommit(message);
+
+                  return "Commit created:\n" + commit.getId().getName() + "\n\nAuthor: " + commit.getAuthorIdent().getName() + "\nEmail: " + commit.getAuthorIdent().getEmailAddress();
+                }));
+  }
+
+  private void showCommitAndPush() {
+    showInput(
+        "Commit and Push",
+        "Commit message",
+        "Commit and Push",
+        message ->
+            executeWithProgress(
+                "Preparing commit...",
+                monitor -> {
                   requireRepository();
 
-                  if (message.trim().isEmpty()) {
-                    throw new Exception("Commit message is required");
+                  ProgressPopup popup = currentProgressPopup;
+
+                  if (popup != null) {
+                    popup.updateMessage("Creating commit...");
                   }
 
-                  Repository repository = repo();
+                  RevCommit commit = createCommit(message);
 
-                  String name = repository.getConfig().getString("user", null, "name");
-
-                  String email = repository.getConfig().getString("user", null, "email");
-
-                  if (name == null || name.trim().isEmpty()) {
-                    name = "Android User";
+                  if (popup != null) {
+                    popup.updateMessage("Commit created.\nConnecting to remote...");
                   }
 
-                  if (email == null || email.trim().isEmpty()) {
-                    email = "android@localhost";
+                  String branch = repo().getBranch();
+
+                  Iterable<PushResult> results = git.push().setRemote(REMOTE).setRefSpecs(new RefSpec("refs/heads/" + branch + ":refs/heads/" + branch)).setCredentialsProvider(credentials()).setProgressMonitor(monitor).call();
+
+                  StringBuilder output = new StringBuilder();
+
+                  output.append("Commit and Push completed\n\n");
+
+                  output.append("Commit: ").append(commit.getId().getName()).append('\n');
+
+                  output.append("Branch: ").append(branch).append('\n');
+
+                  output.append("Author: ").append(commit.getAuthorIdent().getName()).append('\n');
+
+                  output.append("Email: ").append(commit.getAuthorIdent().getEmailAddress()).append("\n\n");
+
+                  for (PushResult result : results) {
+                    output.append(result.getMessages());
                   }
 
-                  PersonIdent author = new PersonIdent(name, email);
-
-                  RevCommit commit = git.commit().setMessage(message.trim()).setAuthor(author).setCommitter(author).call();
-
-                  return "Commit created:\n" + commit.getId().getName();
+                  return output.toString();
                 }));
   }
 
@@ -656,39 +787,42 @@ public class GitPanel extends FragmentPanel {
   }
 
   private void fetch() {
-    execute(
-        () -> {
+    executeWithProgress(
+        "Preparing fetch...",
+        monitor -> {
           requireRepository();
 
-          git.fetch().setRemote(REMOTE).setCredentialsProvider(credentials()).call();
+          git.fetch().setRemote(REMOTE).setCredentialsProvider(credentials()).setProgressMonitor(monitor).call();
 
           return "Fetch completed";
         });
   }
 
   private void pull() {
-    execute(
-        () -> {
+    executeWithProgress(
+        "Preparing pull...",
+        monitor -> {
           requireRepository();
 
           String branch = repo().getBranch();
 
-          PullResult result = git.pull().setRemote(REMOTE).setRemoteBranchName(branch).setCredentialsProvider(credentials()).call();
+          PullResult result = git.pull().setRemote(REMOTE).setRemoteBranchName(branch).setCredentialsProvider(credentials()).setProgressMonitor(monitor).call();
 
           return "Pull completed:\n" + REMOTE + "/" + branch + "\n\n" + result.getMergeResult();
         });
   }
 
   private void push() {
-    execute(
-        () -> {
+    executeWithProgress(
+        "Preparing push...",
+        monitor -> {
           requireRepository();
 
           String branch = repo().getBranch();
 
-          Iterable<PushResult> results = git.push().setRemote(REMOTE).setRefSpecs(new RefSpec("refs/heads/" + branch + ":refs/heads/" + branch)).setCredentialsProvider(credentials()).call();
+          Iterable<PushResult> results = git.push().setRemote(REMOTE).setRefSpecs(new RefSpec("refs/heads/" + branch + ":refs/heads/" + branch)).setCredentialsProvider(credentials()).setProgressMonitor(monitor).call();
 
-          StringBuilder output = new StringBuilder("Push completed:\n").append(branch).append('\n');
+          StringBuilder output = new StringBuilder("Push completed:\n" + branch + "\n\n");
 
           for (PushResult result : results) {
             output.append(result.getMessages());
@@ -699,15 +833,140 @@ public class GitPanel extends FragmentPanel {
   }
 
   // ==================================================
-  // GITHUB
+  // PROGRESS EXECUTION
   // ==================================================
 
-  private String githubGetUser(String token) throws Exception {
+  private ProgressPopup currentProgressPopup;
+
+  private interface ProgressTask {
+    String run(ProgressMonitor monitor) throws Exception;
+  }
+
+  private void executeWithProgress(String initialMessage, ProgressTask task) {
+    ExecutorService currentExecutor = executor;
+
+    if (currentExecutor == null || currentExecutor.isShutdown()) {
+      setStatus("Panel is not active", true);
+      return;
+    }
+
+    ProgressPopup popup = new ProgressPopup(initialMessage);
+
+    currentProgressPopup = popup;
+    showPopup(popup);
+
+    setStatus("Working...", false);
+
+    try {
+      currentExecutor.execute(
+          () -> {
+            try {
+              ProgressMonitor monitor = new GitProgressMonitor(popup);
+
+              String result = task.run(monitor);
+
+              postUI(
+                  () -> {
+                    if (currentProgressPopup == popup) {
+                      currentProgressPopup = null;
+                    }
+
+                    popup.dismiss();
+
+                    showPopup(new GitMessagePopup("Git result", result));
+
+                    setStatus("Operation completed", false);
+                    refreshUI();
+                  });
+
+            } catch (Exception e) {
+              postUI(
+                  () -> {
+                    if (currentProgressPopup == popup) {
+                      currentProgressPopup = null;
+                    }
+
+                    popup.dismiss();
+
+                    showPopup(new GitMessagePopup("Git error", error(e)));
+
+                    setStatus("Operation failed", true);
+                  });
+            }
+          });
+
+    } catch (RejectedExecutionException e) {
+      if (currentProgressPopup == popup) {
+        currentProgressPopup = null;
+      }
+
+      popup.dismiss();
+
+      setStatus("Executor is not available", true);
+    }
+  }
+
+  private class GitProgressMonitor implements ProgressMonitor {
+
+    private final ProgressPopup popup;
+
+    private String currentTask = "";
+    private int totalWork;
+    private int completed;
+
+    GitProgressMonitor(ProgressPopup popup) {
+      this.popup = popup;
+    }
+
+    @Override
+    public void start(int totalTasks) {
+      popup.updateMessage("Starting Git operation...\nTasks: " + totalTasks);
+    }
+
+    @Override
+    public void beginTask(String title, int totalWork) {
+      this.currentTask = title;
+      this.totalWork = totalWork;
+      this.completed = 0;
+
+      popup.updateMessage(title + "\n0%");
+    }
+
+    @Override
+    public void update(int completed) {
+      this.completed += completed;
+
+      if (totalWork > 0) {
+        int percentage = Math.min(100, (this.completed * 100) / totalWork);
+
+        popup.updateMessage(currentTask + "\n" + percentage + "% (" + this.completed + "/" + totalWork + ")");
+
+      } else {
+        popup.updateMessage(currentTask + "\n" + this.completed + " units");
+      }
+    }
+
+    @Override
+    public void endTask() {
+      popup.updateMessage(currentTask + "\nCompleted");
+    }
+
+    @Override
+    public boolean isCancelled() {
+      return false;
+    }
+  }
+
+  // ==================================================
+  // GITHUB ACCESS VALIDATION
+  // ==================================================
+
+  private String githubRequest(String token, String path) throws Exception {
 
     HttpURLConnection connection = null;
 
     try {
-      URL url = new URL(GITHUB_API + "/user");
+      URL url = new URL("https://api.github.com" + path);
 
       connection = (HttpURLConnection) url.openConnection();
 
@@ -721,9 +980,9 @@ public class GitPanel extends FragmentPanel {
 
       connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
 
-      int responseCode = connection.getResponseCode();
+      int code = connection.getResponseCode();
 
-      InputStream stream = responseCode >= 200 && responseCode < 300 ? connection.getInputStream() : connection.getErrorStream();
+      InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
 
       StringBuilder body = new StringBuilder();
 
@@ -741,8 +1000,8 @@ public class GitPanel extends FragmentPanel {
         }
       }
 
-      if (responseCode < 200 || responseCode >= 300) {
-        throw new Exception("GitHub HTTP " + responseCode + ":\n" + body);
+      if (code < 200 || code >= 300) {
+        throw new Exception("GitHub HTTP " + code + ":\n" + body);
       }
 
       return body.toString();
@@ -754,108 +1013,100 @@ public class GitPanel extends FragmentPanel {
     }
   }
 
-  private void showPatPanel() {
+  private void validateAccessToken(String token) throws Exception {
+    githubRequest(token, "/user");
+  }
+
+  // ==================================================
+  // USER UI
+  // ==================================================
+
+  private void showUserPanel() {
     showInput(
-        "GitHub authentication",
+        "User name",
+        "Your name",
+        "Next",
+        name ->
+            showInput(
+                "User email",
+                "you@example.com",
+                "Save User",
+                email ->
+                    execute(
+                        () -> {
+                          configureGitUser(name, email);
+
+                          return "Git User configured\n\n" + "Name: " + gitUserName + "\nEmail: " + gitUserEmail;
+                        })));
+  }
+
+  private void showUserInfo() {
+    execute(
+        () -> {
+          requireRepository();
+
+          loadGitUser();
+
+          return "Git User\n\n" + "Name: " + (gitUserName == null ? "Not configured" : gitUserName) + "\nEmail: " + (gitUserEmail == null ? "Not configured" : gitUserEmail);
+        });
+  }
+
+  private void removeGitUser() {
+    confirm(
+        "Remove Git User",
+        "Remove user.name and user.email from this repository?",
+        () ->
+            execute(
+                () -> {
+                  requireRepository();
+
+                  repo().getConfig().unset("user", null, "name");
+                  repo().getConfig().unset("user", null, "email");
+                  repo().getConfig().save();
+
+                  loadGitUser();
+
+                  return "Git User configuration removed";
+                }));
+  }
+
+  // ==================================================
+  // ACCESS UI
+  // ==================================================
+
+  private void showAccessPanel() {
+    showInput(
+        "Configure Access",
         "github_pat_...",
-        "Validate and connect",
-        token -> {
-          execute(
-              () -> {
-                String user = githubGetUser(token);
+        "Validate and save",
+        token ->
+            execute(
+                () -> {
+                  validateAccessToken(token);
 
-                githubToken = token;
+                  setAccessToken(token);
 
-                return "GitHub authentication successful:\n" + user;
-              });
-        },
+                  return "GitHub Access configured successfully";
+                }),
         InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
   }
 
-  private void validatePat() {
-    if (githubToken == null) {
-      showMessage("Configure a PAT first");
+  private void validateAccess() {
+    if (!hasAccessToken()) {
+      showMessage("Configure an Access PAT first");
       return;
     }
 
     execute(
         () -> {
-          String user = githubGetUser(githubToken);
-
-          return "PAT is valid:\n" + user;
+          validateAccessToken(accessToken);
+          return "GitHub Access is valid";
         });
   }
 
-  private void removePat() {
-    githubToken = null;
-    showMessage("PAT removed from panel memory");
-  }
-
-  // ==================================================
-  // POPUP API
-  // ==================================================
-
-  private void showInput(String title, String hint, String action, InputCallback callback) {
-    showPopup(new GitInputPopup(title, hint, action, callback, InputType.TYPE_CLASS_TEXT));
-  }
-
-  private void showInput(String title, String hint, String action, InputCallback callback, int inputType) {
-    showPopup(new GitInputPopup(title, hint, action, callback, inputType));
-  }
-
-  private void confirm(String title, String message, Runnable action) {
-    showPopup(new GitConfirmPopup(title, message, action));
-  }
-
-  private void showMessage(String message) {
-    postUI(() -> showPopup(new GitMessagePopup("Git result", message)));
-  }
-
-  // ==================================================
-  // ASYNC EXECUTION
-  // ==================================================
-
-  private void execute(Task task) {
-    execute(task, null);
-  }
-
-  private void execute(Task task, ResultCallback callback) {
-    setStatus("Working...", false);
-
-    ExecutorService currentExecutor = executor;
-
-    if (currentExecutor == null || currentExecutor.isShutdown()) {
-      setStatus("Panel is not active", true);
-      return;
-    }
-
-    try {
-      currentExecutor.execute(
-          () -> {
-            try {
-              String result = task.run();
-
-              if (callback != null) {
-                postUI(() -> callback.onComplete(result));
-              }
-
-              showMessage(result);
-              refreshUI();
-
-            } catch (Exception e) {
-              showMessage("Git error:\n" + error(e));
-
-              setStatus("Operation failed", true);
-
-              if (callback != null) {
-                postUI(() -> callback.onComplete(null));
-              }
-            }
-          });
-
-    } catch (RejectedExecutionException e) {
-      setStatus("Executor is not available", true);
-    }
+  private void removeAccess() {
+    removeAccessToken();
+    showMessage("Access token removed from memory");
   }
 
   // ==================================================
@@ -913,6 +1164,66 @@ public class GitPanel extends FragmentPanel {
             action.run();
           }
         });
+  }
+
+  // ==================================================
+  // NORMAL ASYNC EXECUTION
+  // ==================================================
+
+  private interface Task {
+    String run() throws Exception;
+  }
+
+  private void execute(Task task) {
+    setStatus("Working...", false);
+
+    ExecutorService currentExecutor = executor;
+
+    if (currentExecutor == null || currentExecutor.isShutdown()) {
+      setStatus("Panel is not active", true);
+      return;
+    }
+
+    try {
+      currentExecutor.execute(
+          () -> {
+            try {
+              String result = task.run();
+
+              showMessage(result);
+              refreshUI();
+
+              setStatus("Operation completed", false);
+
+            } catch (Exception e) {
+              showMessage("Git error:\n" + error(e));
+              setStatus("Operation failed", true);
+            }
+          });
+
+    } catch (RejectedExecutionException e) {
+      setStatus("Executor is not available", true);
+    }
+  }
+
+  // ==================================================
+  // POPUP API
+  // ==================================================
+
+  private void showInput(String title, String hint, String action, InputCallback callback) {
+    showInput(title, hint, action, callback, InputType.TYPE_CLASS_TEXT);
+  }
+
+  private void showInput(String title, String hint, String action, InputCallback callback, int inputType) {
+    showPopup(new GitInputPopup(title, hint, action, callback, inputType));
+  }
+
+  private void confirm(String title, String message, Runnable callback) {
+    showPopup(new GitConfirmPopup(title, message, callback));
+  }
+
+  private void showMessage(String message) {
+    postUI(() -> showPopup(new GitMessagePopup("Git result", message)));
   }
 
   // ==================================================
@@ -994,13 +1305,15 @@ public class GitPanel extends FragmentPanel {
 
     protected LinearLayout createContent(Context context) {
       LinearLayout layout = new LinearLayout(context);
+
       layout.setOrientation(LinearLayout.VERTICAL);
       layout.setPadding(dp(12), dp(8), dp(12), dp(12));
+
       return layout;
     }
 
-    protected View createScroll(LinearLayout content) {
-      ScrollView scroll = new ScrollView(getContext());
+    protected View createScroll(Context context, LinearLayout content) {
+      ScrollView scroll = new ScrollView(context);
       scroll.addView(content);
       return scroll;
     }
@@ -1018,9 +1331,9 @@ public class GitPanel extends FragmentPanel {
     }
   }
 
-  // --------------------------------------------------
-  // Repository
-  // --------------------------------------------------
+  // ==================================================
+  // REPOSITORY FRAGMENT
+  // ==================================================
 
   private class RepositoryFragment extends GitFragment {
 
@@ -1050,14 +1363,13 @@ public class GitPanel extends FragmentPanel {
       section(layout, "Repository");
 
       action(layout, "Initialize repository", v -> initializeGit());
-
       action(layout, "Refresh", v -> refresh());
       action(layout, "Status", v -> showStatus());
       action(layout, "Diff", v -> showDiff());
 
       repositoryText.setText("Repository: " + repositoryDirectory.getAbsolutePath());
 
-      return createScroll(layout);
+      return createScroll(context, layout);
     }
 
     @Override
@@ -1066,9 +1378,9 @@ public class GitPanel extends FragmentPanel {
     }
   }
 
-  // --------------------------------------------------
-  // Branches
-  // --------------------------------------------------
+  // ==================================================
+  // BRANCHES FRAGMENT
+  // ==================================================
 
   private class BranchesFragment extends GitFragment {
 
@@ -1089,22 +1401,18 @@ public class GitPanel extends FragmentPanel {
       section(layout, "Branches");
 
       action(layout, "List branches", v -> showBranches());
-
       action(layout, "Create branch", v -> showCreateBranch());
-
       action(layout, "Checkout branch", v -> showCheckoutBranch());
-
       action(layout, "Delete branch", v -> showDeleteBranch());
-
       action(layout, "Publish new branch", v -> showPublishBranch());
 
-      return createScroll(layout);
+      return createScroll(context, layout);
     }
   }
 
-  // --------------------------------------------------
-  // Commit
-  // --------------------------------------------------
+  // ==================================================
+  // COMMIT FRAGMENT
+  // ==================================================
 
   private class CommitFragment extends GitFragment {
 
@@ -1125,18 +1433,17 @@ public class GitPanel extends FragmentPanel {
       section(layout, "Commit");
 
       action(layout, "Stage all files", v -> stageAll());
-
       action(layout, "Create commit", v -> showCommit());
-
+      action(layout, "Commit and Push", v -> showCommitAndPush());
       action(layout, "History", v -> showHistory());
 
-      return createScroll(layout);
+      return createScroll(context, layout);
     }
   }
 
-  // --------------------------------------------------
-  // Tags
-  // --------------------------------------------------
+  // ==================================================
+  // TAGS FRAGMENT
+  // ==================================================
 
   private class TagsFragment extends GitFragment {
 
@@ -1157,18 +1464,16 @@ public class GitPanel extends FragmentPanel {
       section(layout, "Tags");
 
       action(layout, "List tags", v -> showTags());
-
       action(layout, "Create tag", v -> showCreateTag());
-
       action(layout, "Delete tag", v -> showDeleteTag());
 
-      return createScroll(layout);
+      return createScroll(context, layout);
     }
   }
 
-  // --------------------------------------------------
-  // Remote
-  // --------------------------------------------------
+  // ==================================================
+  // REMOTE FRAGMENT
+  // ==================================================
 
   private class RemoteFragment extends GitFragment {
 
@@ -1189,51 +1494,77 @@ public class GitPanel extends FragmentPanel {
       section(layout, "Remote");
 
       action(layout, "Configure origin", v -> showRemoteConfig());
-
       action(layout, "List remotes", v -> showRemotes());
-
       action(layout, "Fetch", v -> fetch());
       action(layout, "Pull", v -> pull());
       action(layout, "Push current branch", v -> push());
 
-      return createScroll(layout);
+      return createScroll(context, layout);
     }
   }
 
-  // --------------------------------------------------
-  // GitHub
-  // --------------------------------------------------
+  // ==================================================
+  // USER FRAGMENT
+  // ==================================================
 
-  private class GitHubFragment extends GitFragment {
+  private class UserFragment extends GitFragment {
 
     @Override
     public String getId() {
-      return "github";
+      return "user";
     }
 
     @Override
     public String getTitle() {
-      return "GitHub";
+      return "User";
     }
 
     @Override
     public View onCreateView(Context context) {
       LinearLayout layout = createContent(context);
 
-      section(layout, "GitHub");
+      section(layout, "Commit identity");
 
-      action(layout, "Configure PAT", v -> showPatPanel());
+      action(layout, "Configure User", v -> showUserPanel());
+      action(layout, "Show current User", v -> showUserInfo());
+      action(layout, "Remove User configuration", v -> removeGitUser());
 
-      action(layout, "Validate PAT", v -> validatePat());
-
-      action(layout, "Remove PAT", v -> removePat());
-
-      return createScroll(layout);
+      return createScroll(context, layout);
     }
   }
 
   // ==================================================
-  // POPUPS
+  // ACCESS FRAGMENT
+  // ==================================================
+
+  private class AccessFragment extends GitFragment {
+
+    @Override
+    public String getId() {
+      return "access";
+    }
+
+    @Override
+    public String getTitle() {
+      return "Access";
+    }
+
+    @Override
+    public View onCreateView(Context context) {
+      LinearLayout layout = createContent(context);
+
+      section(layout, "Remote authentication");
+
+      action(layout, "Configure PAT", v -> showAccessPanel());
+      action(layout, "Validate Access", v -> validateAccess());
+      action(layout, "Remove PAT", v -> removeAccess());
+
+      return createScroll(context, layout);
+    }
+  }
+
+  // ==================================================
+  // POPUP BASE
   // ==================================================
 
   private abstract class GitPopup extends FragmentPopupItem {
@@ -1258,7 +1589,9 @@ public class GitPanel extends FragmentPanel {
 
     protected LinearLayout createPopupContent(Context context) {
       LinearLayout layout = vertical(context);
+
       layout.setPadding(dp(14), dp(12), dp(14), dp(14));
+
       return layout;
     }
 
@@ -1270,9 +1603,9 @@ public class GitPanel extends FragmentPanel {
     }
   }
 
-  // --------------------------------------------------
-  // Input popup
-  // --------------------------------------------------
+  // ==================================================
+  // INPUT POPUP
+  // ==================================================
 
   private class GitInputPopup extends GitPopup {
 
@@ -1284,7 +1617,7 @@ public class GitPanel extends FragmentPanel {
     private EditText input;
 
     GitInputPopup(String title, String hint, String action, InputCallback callback, int inputType) {
-      super("git_input_" + id(),  title);
+      super("git_input_" + id(), title);
 
       this.hint = hint;
       this.action = action;
@@ -1297,6 +1630,7 @@ public class GitPanel extends FragmentPanel {
       LinearLayout layout = createPopupContent(context);
 
       input = new EditText(context);
+
       input.setSingleLine(true);
       input.setHint(hint);
       input.setInputType(inputType);
@@ -1315,7 +1649,6 @@ public class GitPanel extends FragmentPanel {
             }
 
             dismiss();
-
             callback.onSubmit(value);
           });
 
@@ -1325,9 +1658,9 @@ public class GitPanel extends FragmentPanel {
     }
   }
 
-  // --------------------------------------------------
-  // Confirm popup
-  // --------------------------------------------------
+  // ==================================================
+  // CONFIRM POPUP
+  // ==================================================
 
   private class GitConfirmPopup extends GitPopup {
 
@@ -1335,7 +1668,7 @@ public class GitPanel extends FragmentPanel {
     private final Runnable callback;
 
     GitConfirmPopup(String title, String message, Runnable callback) {
-      super("git_confirm_" + id(),  title);
+      super("git_confirm_" + id(), title);
 
       this.message = message;
       this.callback = callback;
@@ -1345,9 +1678,9 @@ public class GitPanel extends FragmentPanel {
     public View onCreateView(Context context) {
       LinearLayout layout = createPopupContent(context);
 
-      TextView text = text(message, 14, Color.WHITE);
+      TextView messageView = text(message, 14, Color.WHITE);
 
-      layout.addView(text);
+      layout.addView(messageView);
 
       addPopupButton(
           layout,
@@ -1363,9 +1696,9 @@ public class GitPanel extends FragmentPanel {
     }
   }
 
-  // --------------------------------------------------
-  // Message popup
-  // --------------------------------------------------
+  // ==================================================
+  // MESSAGE POPUP
+  // ==================================================
 
   private class GitMessagePopup extends GitPopup {
 
@@ -1373,7 +1706,6 @@ public class GitPanel extends FragmentPanel {
 
     GitMessagePopup(String title, String message) {
       super("git_message_" + id(), title);
-
       this.message = message;
     }
 
@@ -1398,22 +1730,54 @@ public class GitPanel extends FragmentPanel {
   }
 
   // ==================================================
+  // PROGRESS POPUP
+  // ==================================================
+
+  private class ProgressPopup extends GitPopup {
+
+    private volatile String message;
+    private TextView messageText;
+
+    ProgressPopup(String initialMessage) {
+      super("git_progress_" + id(), "Git Progress");
+      message = initialMessage;
+    }
+
+    @Override
+    public View onCreateView(Context context) {
+      LinearLayout layout = createPopupContent(context);
+
+      messageText = text(message, 14, Color.WHITE);
+      messageText.setGravity(Gravity.CENTER_VERTICAL);
+
+      layout.addView(messageText, new LinearLayout.LayoutParams(-1, -2));
+
+      addPopupButton(layout, "Close", v -> dismiss());
+
+      return layout;
+    }
+
+    public void updateMessage(String message) {
+      this.message = message;
+
+      postUI(
+          () -> {
+            if (messageText != null) {
+              messageText.setText(message);
+            }
+          });
+    }
+  }
+
+  // ==================================================
   // CALLBACKS
   // ==================================================
 
   private String id() {
     return UUID.randomUUID().toString();
-  } 
-
-  private interface Task {
-    String run() throws Exception;
   }
 
   private interface InputCallback {
     void onSubmit(String value);
-  }
-
-  private interface ResultCallback {
-    void onComplete(String result);
   }
 }
