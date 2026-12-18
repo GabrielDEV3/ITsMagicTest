@@ -1,1 +1,0 @@
-Created through org.jgit.api.GitRepository and LocalBackend.
