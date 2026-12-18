@@ -212,7 +212,7 @@ public class GitPanel extends FragmentPanel {
             }
           }
         });
-  } 
+  }
   // ==================================================
   // HEADER
   // ==================================================
@@ -584,48 +584,56 @@ public class GitPanel extends FragmentPanel {
     showInput(
         "Commit and Push",
         "Commit message",
-        "Commit and Push",
-        message ->
-            executeWithProgress(
-                "Preparing commit...",
-                monitor -> {
-                  requireRepository();
+        "Commit",
+        message -> {
+          if (message == null || message.trim().isEmpty()) {
+            showMessage("Commit message is required.");
+            return;
+          }
 
-                  ProgressPopup popup = currentProgressPopup;
+          executeWithProgress(
+              "Preparing commit...",
+              monitor -> {
+                requireRepository();
 
-                  if (popup != null) {
-                    popup.updateMessage("Creating commit...");
-                  }
+                // 1. Stage all modified, added and deleted files.
+                git.add().addFilepattern(".").call();
 
-                  RevCommit commit = createCommit(message);
+                git.add().setUpdate(true).addFilepattern(".").call();
 
-                  if (popup != null) {
-                    popup.updateMessage("Commit created.\nConnecting to remote...");
-                  }
+                // 2. Create local commit.
+                currentProgressPopup.updateMessage("Creating commit...");
 
-                  String branch = repo().getBranch();
+                RevCommit commit = createCommit(message);
 
-                  Iterable<PushResult> results = git.push().setRemote(REMOTE).setRefSpecs(new RefSpec("refs/heads/" + branch + ":refs/heads/" + branch)).setCredentialsProvider(credentials()).setProgressMonitor(monitor).call();
+                // 3. Push to remote.
+                currentProgressPopup.updateMessage("Pushing commit...");
 
-                  StringBuilder output = new StringBuilder();
+                if (accessToken == null || accessToken.trim().isEmpty()) {
+                  throw new Exception("Configure Access token before pushing.");
+                }
 
-                  output.append("Commit and Push completed\n\n");
+                Iterable<PushResult> results = git.push().setCredentialsProvider(new UsernamePasswordCredentialsProvider("x-access-token", accessToken)).setProgressMonitor(monitor).call();
 
-                  output.append("Commit: ").append(commit.getId().getName()).append('\n');
+                StringBuilder output = new StringBuilder();
 
-                  output.append("Branch: ").append(branch).append('\n');
+                output.append("Commit created successfully.\n").append("Commit: ").append(commit.getName()).append("\n").append("Message: ").append(commit.getShortMessage()).append("\n\n");
 
-                  output.append("Author: ").append(commit.getAuthorIdent().getName()).append('\n');
+                for (PushResult result : results) {
+                  output.append(result.getMessages());
 
-                  output.append("Email: ").append(commit.getAuthorIdent().getEmailAddress()).append("\n\n");
+                  result
+                      .getRemoteUpdates()
+                      .forEach(
+                          update -> {
+                            output.append("\n").append(update.getRemoteName()).append(": ").append(update.getStatus());
+                          });
+                }
 
-                  for (PushResult result : results) {
-                    output.append(result.getMessages());
-                  }
-
-                  return output.toString();
-                }));
-  }
+                return output.toString();
+              });
+        });
+  } 
 
   private void showHistory() {
     execute(
